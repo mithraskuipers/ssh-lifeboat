@@ -33,6 +33,7 @@ async function api(path, body) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(path, opts);
+  if (res.status === 401) return location.reload(); // network mode: session expired, show sign-in
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).error || msg; } catch (e) { /* keep status text */ }
@@ -413,8 +414,9 @@ $("#quit").addEventListener("click", async () => {
     return say("#b-msg", e.message, "err");
   }
   $("#machine").append(
-    ...[["System", info.os], ["User", info.user], ["Computer", info.host]].map(([k, v]) =>
+    ...[["System", info.os], ["User", info.user], [info.local ? "Computer" : "Server", info.host]].map(([k, v]) =>
       h("div", {}, h("dt", {}, k), h("dd", {}, v))));
+  if (!info.local) $("#quit").hidden = true;
   $("#b-dir").value = info.default_dir;
   $("#b-name").value = defaultName();
   $("#r-dir").value = info.default_dir;
