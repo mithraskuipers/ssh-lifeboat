@@ -650,6 +650,16 @@ def lan_address():
         s.close()
 
 
+def can_open_browser():
+    """False in SSH sessions and on headless Linux, where webbrowser would start a
+    text browser (lynx, w3m) inside the terminal and print errors such as 'Bad HTML'."""
+    if any(os.environ.get(v) for v in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")):
+        return False
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser(description="SSH Backup Tool")
     ap.add_argument("--port", type=int, default=8765)
@@ -695,10 +705,20 @@ def main():
     scheme = "https" if Handler.tls else "http"
     port = server.server_address[1]
     url = "%s://127.0.0.1:%d/" % (scheme, port)
-    print("SSH Backup Tool running at " + url)
+    net_host = lan_address() if host in ("0.0.0.0", "::") else host
+    net_url = "%s://%s:%d/" % (scheme, net_host, port)
+
+    print("", flush=True)
+    print("=" * 64)
+    print("  SSH Backup Tool")
+    print("  Local URL:    " + url)
     if networked:
-        print("Other computers can open: %s://%s:%d/" % (scheme, lan_address(), port))
-        print("Access code: " + Handler.access_code)
+        print("  Network URL:  " + net_url)
+        print("  Access code:  " + Handler.access_code)
+    else:
+        print("  Network URL:  off (start with --network to allow other computers)")
+    print("=" * 64)
+    if networked:
         print("Remote users can only reach folders inside %s." % Path.home())
         if not Handler.tls:
             print("WARNING: this connection is not encrypted. Passwords and backups can be read by anyone on")
@@ -707,8 +727,12 @@ def main():
     print("Press Ctrl+C or use the Quit button in the page to stop.")
     if not HAVE_CRYPTO:
         print("Note: 'cryptography' is not installed, so password encryption is unavailable.")
+    sys.stdout.flush()
     if not args.no_browser:
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        if can_open_browser():
+            threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        else:
+            print("No graphical session detected, so no browser was opened. Open one of the URLs above.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
