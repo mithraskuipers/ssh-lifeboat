@@ -1,0 +1,20 @@
+# Environment
+.venv/
+__pycache__/
+
+# Never commit SSH backups, keys or tool data
+*.sshbak
+*.sshbak.*
+ssh-backup-*
+backups/
+.ssh/
+.ssh-backup-tool/
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+*.pem
+*.key
+*.ppk
+known_hosts*
+authorized_keys

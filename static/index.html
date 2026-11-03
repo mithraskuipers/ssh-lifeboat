@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="__TOKEN__">
+<title>SSH Backup</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="rail">
+    <div class="brand">
+      <h1>SSH Backup</h1>
+      <p>Keys, config and known hosts, packed for your next machine.</p>
+    </div>
+    <nav class="modes" aria-label="Mode">
+      <button class="mode on" data-tab="backup" type="button">Back up</button>
+      <button class="mode" data-tab="restore" type="button">Restore</button>
+    </nav>
+    <dl class="machine" id="machine"></dl>
+    <button class="quit" id="quit" type="button">Quit tool</button>
+  </aside>
+
+  <main>
+    <section id="tab-backup" class="pane">
+      <h2>Back up your SSH folder</h2>
+      <p class="lead">Choose what to include. You get one file that restores on Windows, Linux or macOS.</p>
+
+      <div class="field">
+        <label for="b-dir">SSH folder</label>
+        <div class="row">
+          <input id="b-dir" type="text" spellcheck="false" autocomplete="off">
+          <button id="b-scan" class="btn" type="button">Scan</button>
+        </div>
+      </div>
+
+      <div id="b-list"></div>
+
+      <div class="field">
+        <label for="b-pw">Password for the backup</label>
+        <div class="row two">
+          <input id="b-pw" type="password" placeholder="Password, 10+ characters" autocomplete="new-password">
+          <input id="b-pw2" type="password" placeholder="Repeat password" autocomplete="new-password">
+        </div>
+        <div id="b-meter" class="meter" hidden>
+          <div class="bar"><span id="b-bar"></span></div>
+          <span id="b-meter-text"></span>
+        </div>
+        <div class="pwtools">
+          <button id="b-gen" class="link" type="button">Generate a passphrase</button>
+          <select id="b-words" aria-label="Passphrase length">
+            <option value="6">6 words</option>
+            <option value="7" selected>7 words</option>
+            <option value="8">8 words</option>
+            <option value="10">10 words</option>
+          </select>
+          <button id="b-show" class="link" type="button">Show</button>
+          <button id="b-copy" class="link" type="button" hidden>Copy</button>
+        </div>
+        <p id="b-gen-note" class="help strong" hidden>Save this passphrase in a password manager or write it down now. It cannot be recovered.</p>
+        <p class="help" id="b-pw-help">The backup is encrypted with AES-256-GCM, and the key is derived from your password with scrypt. Use a long passphrase. Without it the backup cannot be opened, so store it safely.</p>
+      </div>
+
+      <div class="field">
+        <label for="b-name">File name</label>
+        <div class="row">
+          <input id="b-name" type="text" spellcheck="false" autocomplete="off">
+          <span class="suffix">.sshbak</span>
+        </div>
+      </div>
+
+      <div id="b-note"></div>
+      <div class="actions">
+        <button id="b-go" class="btn primary" type="button">Create backup</button>
+        <span id="b-msg" class="msg" role="status"></span>
+      </div>
+    </section>
+
+    <section id="tab-restore" class="pane" hidden>
+      <h2>Restore from a backup</h2>
+      <p class="lead">Open a backup file, review what will change, then restore. Existing files are copied aside before anything is replaced.</p>
+
+      <label class="drop" id="r-drop" for="r-file">
+        <input id="r-file" type="file" accept=".sshbak,.zip">
+        <span class="drop-main" id="r-drop-main">Choose a backup file</span>
+        <span class="drop-sub" id="r-drop-sub">or drop a .sshbak file here</span>
+      </label>
+
+      <div id="r-unlock" class="field" hidden>
+        <label for="r-pw">This backup is password protected</label>
+        <div class="row">
+          <input id="r-pw" type="password" placeholder="Password" autocomplete="off">
+          <button id="r-open" class="btn" type="button">Unlock</button>
+        </div>
+      </div>
+
+      <div id="r-body" hidden>
+        <div id="r-source" class="source"></div>
+
+        <div class="field">
+          <label for="r-dir">Restore into</label>
+          <div class="row">
+            <input id="r-dir" type="text" spellcheck="false" autocomplete="off">
+            <button id="r-check" class="btn" type="button">Check again</button>
+          </div>
+        </div>
+
+        <label class="check">
+          <input id="r-fix" type="checkbox" checked>
+          <span>Adapt key paths in config to this computer<small>Rewrites IdentityFile and similar lines that point into another machine's .ssh folder to ~/.ssh/</small></span>
+        </label>
+
+        <div id="r-list"></div>
+
+        <div class="quick">
+          <button id="r-q-new" class="link" type="button">Restore new files only</button>
+          <button id="r-q-all" class="link" type="button">Replace everything that differs</button>
+        </div>
+
+        <div class="actions">
+          <button id="r-go" class="btn primary" type="button">Restore files</button>
+          <span id="r-msg" class="msg" role="status"></span>
+        </div>
+        <div id="r-result"></div>
+      </div>
+      <p id="r-top-msg" class="msg" role="status"></p>
+    </section>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
