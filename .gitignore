@@ -1,6 +1,8 @@
 # Environment
 .venv/
+.venv-unix/
 __pycache__/
+password.txt
 
 # Never commit SSH backups, keys or tool data
 *.sshbak

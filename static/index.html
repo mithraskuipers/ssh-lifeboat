@@ -59,7 +59,7 @@
           <button id="b-copy" class="link" type="button" hidden>Copy</button>
         </div>
         <p id="b-gen-note" class="help strong" hidden>Save this passphrase in a password manager or write it down now. It cannot be recovered.</p>
-        <p class="help" id="b-pw-help">The backup is encrypted with AES-256-GCM, and the key is derived from your password with scrypt. Use a long passphrase. Without it the backup cannot be opened, so store it safely.</p>
+        <p class="help" id="b-pw-help">The backup is encrypted with AES-256-GCM, and the key is derived from your password with scrypt. Use a long passphrase. If the password field is blank, an optional password.txt beside the app is used. Without a password, private keys are stored unencrypted.</p>
       </div>
 
       <div class="field">
@@ -90,7 +90,7 @@
       <div id="r-unlock" class="field" hidden>
         <label for="r-pw">This backup is password protected</label>
         <div class="row">
-          <input id="r-pw" type="password" placeholder="Password" autocomplete="off">
+          <input id="r-pw" type="password" placeholder="Password (or use password.txt)" autocomplete="off">
           <button id="r-open" class="btn" type="button">Unlock</button>
         </div>
       </div>

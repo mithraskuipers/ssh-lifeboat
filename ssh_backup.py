@@ -43,6 +43,7 @@ except Exception:
 
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
+PASSWORD_FILE = BASE / "password.txt"
 DATA_DIR = Path.home() / ".ssh-backup-tool"
 MAGIC = b"SSHBAK2\n"        # AES-256-GCM, scrypt key derivation
 MAGIC_V1 = b"SSHBAK1\n"     # legacy Fernet format, still readable
@@ -56,38 +57,6 @@ SECRET_KINDS = {"private_key", "config", "authorized_keys", "other"}
 MERGEABLE = {"known_hosts", "authorized_keys"}
 IS_WIN = os.name == "nt"
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
-LOGIN_MAX_FAILS = 5         # failed access-code attempts per client address
-LOGIN_LOCK_SECONDS = 60
-COOKIE = "sshbak_session"
-
-LOGIN_PAGE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SSH Backup - Sign in</title>
-<link rel="stylesheet" href="/static/style.css"></head>
-<body><main style="max-width:460px;margin:12vh auto 0">
-<h2>SSH Backup</h2>
-<p class="lead">Enter the access code shown in the terminal where the tool was started.</p>
-<div class="field"><label for="code">Access code</label>
-<div class="row"><input id="code" type="password" autocomplete="off" autofocus>
-<button id="go" class="btn primary" type="button">Sign in</button></div></div>
-<p id="msg" class="msg" role="status"></p>
-<script>
-const code = document.getElementById("code"), msg = document.getElementById("msg");
-async function login() {
-  msg.className = "msg"; msg.textContent = "";
-  try {
-    const r = await fetch("/login", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({code: code.value})});
-    if (r.ok) return location.reload();
-    msg.className = "msg err";
-    msg.textContent = (await r.json()).error || "Sign in failed.";
-  } catch (e) { msg.className = "msg err"; msg.textContent = "Could not reach the server."; }
-}
-document.getElementById("go").addEventListener("click", login);
-code.addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
-</script></main></body></html>
-"""
 
 # Paths in ssh config that point into another machine's .ssh folder.
 FOREIGN = re.compile(
@@ -180,6 +149,25 @@ def resolve_dir(value):
     if not value:
         return Path.home() / ".ssh"
     return Path(os.path.expandvars(os.path.expanduser(value)))
+
+
+def backup_password(value):
+    """Use an explicitly entered password, or the optional local password file."""
+    if value:
+        return value
+    try:
+        if PASSWORD_FILE.is_file():
+            return PASSWORD_FILE.read_text(encoding="utf-8").rstrip("\r\n")
+    except (OSError, UnicodeError) as exc:
+        raise ApiError("Could not read password.txt: %s" % exc, 500)
+    return ""
+
+
+def has_password_file():
+    try:
+        return PASSWORD_FILE.is_file() and bool(PASSWORD_FILE.read_text(encoding="utf-8").rstrip("\r\n"))
+    except (OSError, UnicodeError) as exc:
+        raise ApiError("Could not read password.txt: %s" % exc, 500)
 
 
 def safe_rel(rel):
@@ -478,11 +466,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "SSHBackupTool"
     token = ""
     port = 0
-    access_code = None      # set in network mode: clients must sign in with it
+    network_access = False
     tls = False
-    sessions = set()
-    fails = {}              # client address -> (count, locked_until)
-    lock = threading.Lock()
 
     def log_message(self, *args):
         pass
@@ -490,46 +475,12 @@ class Handler(BaseHTTPRequestHandler):
     def _is_local(self):
         return self.client_address[0] in LOOPBACK or self.client_address[0].startswith("::ffff:127.")
 
-    def _session_ok(self):
-        if not self.access_code or self._is_local():
-            return True
-        for part in (self.headers.get("Cookie") or "").split(";"):
-            name, _, value = part.strip().partition("=")
-            if name == COOKIE and value in self.sessions:
-                return True
-        return False
-
-    def _deny(self):
-        if not self._session_ok():
-            return self._json({"error": "Session expired. Reload the page and sign in."}, 401)
-        self._json({"error": "Not authorized."}, 403)
-
     def _dir(self, value):
         """Resolve a folder. Remote clients are confined to the server user's home folder."""
         root = resolve_dir(value)
         if not self._is_local() and not inside(Path.home(), root):
             raise ApiError("Remote access is limited to folders inside %s." % Path.home(), 403)
         return root
-
-    def _login(self, req):
-        ip = self.client_address[0]
-        now = time.time()
-        with self.lock:
-            count, until = self.fails.get(ip, (0, 0))
-            if until > now:
-                raise ApiError("Too many attempts. Try again in %d seconds." % (until - now + 1), 429)
-            ok = secrets.compare_digest(str(req.get("code") or "").encode("utf-8"), self.access_code.encode("utf-8"))
-            if not ok:
-                count += 1
-                self.fails[ip] = (0, now + LOGIN_LOCK_SECONDS) if count >= LOGIN_MAX_FAILS else (count, 0)
-                raise ApiError("Wrong access code.", 403)
-            self.fails.pop(ip, None)
-            sid = secrets.token_urlsafe(32)
-            self.sessions.add(sid)
-        cookie = "%s=%s; HttpOnly; SameSite=Strict; Path=/" % (COOKIE, sid)
-        if self.tls:
-            cookie += "; Secure"
-        self._send(200, b'{"ok": true}', "application/json", {"Set-Cookie": cookie})
 
     def _send(self, status, body, ctype, extra=None):
         self.send_response(status)
@@ -546,13 +497,13 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
 
     def _host_ok(self):
-        if self.access_code:    # network mode: the sign-in protects against DNS rebinding
+        if self.network_access:
             return True
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].lower()
         return host in ("127.0.0.1", "localhost")
 
     def _authorized(self):
-        return self._session_ok() and secrets.compare_digest(self.headers.get("X-Token", ""), self.token)
+        return secrets.compare_digest(self.headers.get("X-Token", ""), self.token)
 
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -569,21 +520,20 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         try:
             if url.path == "/":
-                if not self._session_ok():
-                    return self._send(200, LOGIN_PAGE.encode("utf-8"), "text/html; charset=utf-8")
                 html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             if url.path in ("/static/app.js", "/static/style.css"):
                 ctype = "text/javascript" if url.path.endswith(".js") else "text/css"
                 return self._send(200, (STATIC / url.path.rsplit("/", 1)[1]).read_bytes(), ctype + "; charset=utf-8")
             if not self._authorized():
-                return self._deny()
+                return self._json({"error": "Not authorized."}, 403)
             if url.path == "/api/info":
                 return self._json({
                     "os": platform.system(), "user": getpass.getuser(), "host": socket.gethostname(),
                     "default_dir": str(Path.home() / ".ssh"), "encryption": HAVE_CRYPTO,
+                    "password_file": has_password_file(),
                     "safety_dir": str(DATA_DIR / "safety"),
-                    "local": self._is_local(), "network": bool(self.access_code),
+                    "local": self._is_local(), "network": self.network_access,
                 })
             if url.path == "/api/passphrase":
                 try:
@@ -606,14 +556,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, b"Forbidden", "text/plain")
         try:
             path = urlparse(self.path).path
-            if path == "/login" and self.access_code:
-                return self._login(self._body())
             if not self._authorized():
-                return self._deny()
+                return self._json({"error": "Not authorized."}, 403)
             req = self._body()
             if path == "/api/backup":
                 root = self._dir(req.get("dir"))
-                blob, manifest = build_backup(root, req.get("files") or [], req.get("password") or "")
+                blob, manifest = build_backup(root, req.get("files") or [], backup_password(req.get("password") or ""))
                 name = "ssh-backup-%s-%s.sshbak" % (
                     re.sub(r"[^A-Za-z0-9_.-]", "", socket.gethostname()) or "host",
                     dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
@@ -621,7 +569,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/api/inspect", "/api/restore"):
                 blob = base64.b64decode(req.get("data") or "")
                 target = self._dir(req.get("dir"))
-                password = req.get("password") or ""
+                password = backup_password(req.get("password") or "")
                 if path == "/api/inspect":
                     return self._json(inspect_backup(blob, password, target))
                 return self._json(restore_backup(blob, password, target, req.get("plan") or {}, bool(req.get("fix_paths"))))
@@ -667,7 +615,6 @@ def main():
     ap.add_argument("--network", action="store_true",
                     help="make the page reachable from other computers (same as --host 0.0.0.0)")
     ap.add_argument("--host", default="127.0.0.1", help="address to listen on (default 127.0.0.1)")
-    ap.add_argument("--code", help="access code for network mode (default: a random one is generated)")
     ap.add_argument("--cert", help="TLS certificate file (PEM) to serve over HTTPS")
     ap.add_argument("--key", help="TLS private key file (PEM) for --cert")
     args = ap.parse_args()
@@ -676,8 +623,6 @@ def main():
     networked = host not in LOOPBACK
     if bool(args.cert) != bool(args.key):
         sys.exit("--cert and --key must be used together.")
-    if args.code and len(args.code) < 8:
-        sys.exit("The access code must be at least 8 characters.")
 
     server = None
     for port in range(args.port, args.port + 20):
@@ -700,8 +645,7 @@ def main():
         Handler.tls = True
 
     Handler.token = secrets.token_urlsafe(24)
-    if networked:
-        Handler.access_code = args.code or make_passphrase(4)[0]
+    Handler.network_access = networked
     scheme = "https" if Handler.tls else "http"
     port = server.server_address[1]
     url = "%s://127.0.0.1:%d/" % (scheme, port)
@@ -714,12 +658,12 @@ def main():
     print("  Local URL:    " + url)
     if networked:
         print("  Network URL:  " + net_url)
-        print("  Access code:  " + Handler.access_code)
     else:
         print("  Network URL:  off (start with --network to allow other computers)")
     print("=" * 64)
     if networked:
         print("Remote users can only reach folders inside %s." % Path.home())
+        print("WARNING: network access has no sign-in. Anyone who can reach this port can use the tool.")
         if not Handler.tls:
             print("WARNING: this connection is not encrypted. Passwords and backups can be read by anyone on")
             print("the network. Use it only on a network you trust, or add --cert and --key for HTTPS.")

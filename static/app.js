@@ -33,7 +33,6 @@ async function api(path, body) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(path, opts);
-  if (res.status === 401) return location.reload(); // network mode: session expired, show sign-in
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).error || msg; } catch (e) { /* keep status text */ }
@@ -135,7 +134,7 @@ function selectedHasPrivate() {
 function renderBackupNote() {
   const box = $("#b-note");
   box.replaceChildren();
-  if (selectedHasPrivate() && !$("#b-pw").value) {
+  if (selectedHasPrivate() && !$("#b-pw").value && !info.password_file) {
     box.append(h("div", { class: "note" }, "Private keys are selected and no password is set. Anyone who gets the backup file could use your keys."));
   }
 }
@@ -240,7 +239,7 @@ $("#b-go").addEventListener("click", (ev) => busy(ev.target, async () => {
   if (pw && pw.length < 10) return say("#b-msg", "Use a password of at least 10 characters.", "err");
   const files = [...bSel];
   if (!files.length) return say("#b-msg", "Select at least one file.", "err");
-  if (!pw && selectedHasPrivate() && !confirm("Create the backup without a password? Your private keys will be stored unencrypted.")) return;
+  if (!pw && !info.password_file && selectedHasPrivate() && !confirm("Create the backup without a password? Your private keys will be stored unencrypted.")) return;
   try {
     const res = await api("/api/backup", { dir: $("#b-dir").value.trim(), files, password: pw });
     const blob = await res.blob();
@@ -249,7 +248,9 @@ $("#b-go").addEventListener("click", (ev) => busy(ev.target, async () => {
     document.body.append(a);
     a.click();
     a.remove();
-    say("#b-msg", "Created " + name + " with " + files.length + " files" + (pw ? ", encrypted." : "."), "ok");
+    const encrypted = Boolean(pw || info.password_file);
+    say("#b-msg", "Created " + name + " with " + files.length + " files" +
+      (encrypted ? (pw ? ", encrypted." : ", encrypted using password.txt.") : "."), "ok");
   } catch (e) {
     say("#b-msg", e.message, "err");
   }
@@ -306,6 +307,7 @@ async function inspect() {
     renderSource(d.source);
     renderRestore();
   } catch (e) {
+    if (info.password_file) $("#r-unlock").hidden = false;
     say("#r-top-msg", e.message, "err");
   }
 }
