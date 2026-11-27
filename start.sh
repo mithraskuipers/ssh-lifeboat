@@ -1,22 +1,36 @@
 #!/usr/bin/env bash
 set -e
-cd "$(dirname "$0")"
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+cd "$SCRIPT_DIR"
 
 PY="$(command -v python3 || command -v python || true)"
 if [ -z "$PY" ]; then
-  echo "Python 3 is required. Example: sudo apt install python3 python3-venv"
+  echo "Python 3 is required. Example: sudo apt install python3 python3-venv" >&2
   exit 1
 fi
 
-if [ ! -x .venv/bin/python ]; then
+# A Windows-created .venv can be visible when this project is opened from WSL.
+# Keep it intact and use a separate environment for Unix in that case.
+VENV_DIR=".venv"
+if [ -d "$VENV_DIR" ] && [ ! -x "$VENV_DIR/bin/python" ]; then
+  VENV_DIR=".venv-unix"
+fi
+VENV_PY="$VENV_DIR/bin/python"
+
+if [ ! -x "$VENV_PY" ]; then
   echo "First run: creating virtual environment..."
-  rm -rf .venv
-  "$PY" -m venv .venv || { rm -rf .venv; echo "Could not create a venv. Example: sudo apt install python3-venv"; exit 1; }
+  if ! "$PY" -m venv "$VENV_DIR"; then
+    echo "Could not create a venv. Example: sudo apt install python3-venv" >&2
+    exit 1
+  fi
 fi
 
-if ! .venv/bin/python -c "import cryptography" 2>/dev/null; then
+if ! "$VENV_PY" -c "import cryptography" 2>/dev/null; then
   echo "Installing dependencies..."
-  .venv/bin/python -m pip install --quiet -r requirements.txt || echo "Could not install cryptography. Password encryption will be unavailable."
+  if ! "$VENV_PY" -m pip install --quiet -r requirements.txt; then
+    echo "Could not install cryptography. Password encryption will be unavailable." >&2
+  fi
 fi
 
-exec .venv/bin/python ssh_backup.py "$@"
+exec "$VENV_PY" ssh_backup.py "$@"
