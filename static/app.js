@@ -236,7 +236,6 @@ $("#b-go").addEventListener("click", (ev) => busy(ev.target, async () => {
   say("#b-msg", "");
   const pw = $("#b-pw").value;
   if (pw !== $("#b-pw2").value) return say("#b-msg", "The passwords do not match.", "err");
-  if (pw && pw.length < 10) return say("#b-msg", "Use a password of at least 10 characters.", "err");
   const files = [...bSel];
   if (!files.length) return say("#b-msg", "Select at least one file.", "err");
   if (!pw && !info.password_file && selectedHasPrivate() && !confirm("Create the backup without a password? Your private keys will be stored unencrypted.")) return;

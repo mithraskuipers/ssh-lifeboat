@@ -49,7 +49,6 @@ MAGIC = b"SSHBAK2\n"        # AES-256-GCM, scrypt key derivation
 MAGIC_V1 = b"SSHBAK1\n"     # legacy Fernet format, still readable
 KDF_LOG_N = 17              # scrypt cost 2^17 (about 128 MB of memory)
 KDF_LOG_N_RANGE = (14, 18)
-MIN_PASSWORD = 10
 MAX_BODY = 64 * 1024 * 1024
 MAX_FILE = 5 * 1024 * 1024
 MAX_UNPACKED = 200 * 1024 * 1024
@@ -284,8 +283,6 @@ def seal(data, password):
         return data
     if not HAVE_CRYPTO:
         raise ApiError("Encryption needs the 'cryptography' package. Start the tool with start.sh or start.bat to install it.")
-    if len(password) < MIN_PASSWORD:
-        raise ApiError("Use a password of at least %d characters." % MIN_PASSWORD)
     salt, nonce = os.urandom(16), os.urandom(12)
     header = MAGIC + bytes([KDF_LOG_N]) + salt
     key = _derive(password, salt, KDF_LOG_N)
